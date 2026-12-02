@@ -1,0 +1,234 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../results/figures/}}
+\setlist{nosep,leftmargin=1.3em}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.6ex}{0.7ex}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{1.1ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55ex}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+{\centering
+{\Large\bfseries Week 2 --- Data Preparation and Baseline}\\[0.5ex]
+\emph{Will the Volatility Seller Lose Next Month?}\\[0.4ex]
+Alexandre Damianos $\cdot$ Maximilien Bernard $\cdot$ Hadrien Bertin $\cdot$ Julie Yerolymos\\[0.2ex]
+Machine Learning --- ESILV A4, Financial Engineering major --- November 2026\par}
+\vspace{0.8ex}\hrule\vspace{1ex}
+
+\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
+\textbf{Summary.} Target: $y_t=1$ if the S\&P\,500 realized volatility over the next 21 trading days exceeds $\mathrm{VIX}_t/100$.
+\begin{itemize}
+\item \textbf{Clean dataset:} 9{,}175 trading days (March 1990 -- August 2026), 14 features, no missing value, rebuilt byte for byte from the raw files; two automatic leakage tests pass.
+\item \textbf{Target:} 14.7\,\% positives on the training period (1\,:\,5.8). The yearly rate ranges from 0\,\% to 42.7\,\%, and losing days come in 170 episodes.
+\item \textbf{Features:} individually weak (univariate ROC-AUC 0.52--0.58). The volatility block is redundant (correlation up to 0.96); the cross-asset features are nearly uncorrelated with it.
+\item \textbf{Validation:} expanding-window time-series cross-validation, 5 folds, 21-day gap. The 2023--2026 test set is not used before week 4.
+\item \textbf{Main baseline (balanced logistic regression):} mean validation PR-AUC \textbf{0.211} against 0.166 for the majority class (+0.046, 95\,\% interval [0.020, 0.089]), recall 46.5\,\%. The gain is not uniform over time, and the probabilities are not calibrated.
+\end{itemize}
+\end{minipage}}
+
+\section{Data cleaning and preprocessing}
+All steps are coded in \texttt{src/build\_dataset.py} and re-run at the top of notebook~01, which checks that the rebuilt file is identical to the reference file (SHA-256).
+
+\begin{table}[H]\centering\small
+\caption{Cleaning steps.}
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+Step & Treatment & Reason \\
+\midrule
+Calendar & every series aligned on the S\&P\,500 trading calendar & one row per trading day; 34 VIX rows dated on market holidays are dropped \\
+Other markets & last value observed on or before $t$, at most 10 days old (Brent: 10.4\,\% of rows, credit spread: 4.3\,\%, dollar index: 0.9\,\%) & different holidays and gaps in the EIA Brent series; a later value is never used \\
+Publication lag & BAA10Y dated $t$ is used from $t+1$ & FRED publishes it the next business day \\
+Data errors & 12 S\&P\,500 volume records set to missing (1996, 2011, 2023) & near-zero volume on normal sessions; the volume feature uses medians \\
+Target & computed from the next 21 returns; missing if they are not all observed & a comparison with a missing value would silently return 0 \\
+Rows dropped & 55 of 9{,}230: 43 warm-up rows (early 1990), 12 around the 4 days without a VIX value & nothing is imputed, neither the VIX nor the target \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Missing values.} Before rows are dropped, 7 of the 15 columns (14 features and the target) contain missing values: VIX and log VIX (4), 5-day VIX change (13), credit spread (22) and its 21-day change (43), lagged target (25), target (4). They have only two causes:
+\begin{itemize}
+\item the credit-spread file starts on 1990-01-31;
+\item four trading days have no VIX value in the Cboe series (1991-03-01, 1997-01-31, 1997-11-26, 1999-12-31). Each of them removes three rows: the day itself, the day whose 5-day VIX change uses it, and the day whose lagged target uses it.
+\end{itemize}
+The last 21 trading days (27 August -- 25 September 2026) have no target yet, because their future returns are not observed.
+
+\textbf{Leakage tests.} On 40 random days, every feature is recomputed with all raw data cut at day $t$, and the values are identical. The target is recomputed by an explicit loop on 40 other days, and it is identical too. No feature has a univariate ROC-AUC above 0.58, so none of them reveals the target.
+
+\begin{table}[H]\centering\small
+\caption{Features built from the raw variables (data up to the close of day $t$ only; volatilities and returns in \%).}
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+Feature & Definition & Why it may help \\
+\midrule
+VIX, log VIX, VIX change 5d & $\mathrm{VIX}_t$, $\ln \mathrm{VIX}_t$, $100\ln(\mathrm{VIX}_t/\mathrm{VIX}_{t-5})$ & size of the premium collected; a rising VIX signals stress \\
+Realized vol 5d, 21d, 63d & $100\sqrt{\frac{252}{n}\sum_{k=0}^{n-1} r_{t-k}^2}$, \ $r_t=\ln(S_t/S_{t-1})$ & volatility clusters \\
+S\&P\,500 return 5d, 21d & $100\ln(S_t/S_{t-n})$ & volatility rises after market falls \\
+Volume 5d vs 3m & $100\ln$(median volume 5 days / median volume 63 days) & unusual activity; raw volume grew 100-fold since 1980 \\
+Dollar change 21d & $100\ln(\mathrm{USDX}_t/\mathrm{USDX}_{t-21})$ & flight to the dollar in crises \\
+Brent return 21d & $100\ln(\mathrm{Brent}_t/\mathrm{Brent}_{t-21})$ & commodity and macro shocks \\
+Credit spread, change 21d & Baa yield $-$ 10-year Treasury yield (pp); 21-day change (bp) & credit stress often leads equity stress \\
+Lost last month & $y_{t-21}$: its window ends at $t$ & persistence; $y_{t-1}$ would use 20 future returns \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Target analysis (training period only)}
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{vix_vs_future_realized_vol.png}
+\includegraphics[width=\linewidth]{target_by_year.png}
+\caption{Top: VIX at $t$ and realized volatility over the next 21 days; the target is 1 when the second line is above the first. Bottom: share of losing days per year.}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Imbalanced.} The training period has 1{,}209 losing days out of 8{,}239 (14.7\,\%, 1\,:\,5.8); the test period has 10.3\,\% (915 days). Always predicting ``no loss'' gives 85.3\,\% accuracy with zero recall, so accuracy is not used to compare models.
+\item \textbf{Non-stationary.} The share of losing days is 0\,\% in 2003 and 2017 and 42.7\,\% in 2008. The validation folds have prevalences between 13.2\,\% and 21.7\,\%, so each fold's PR-AUC is read against its own prevalence.
+\item \textbf{Clustered.} Losing days come in 170 episodes (median length 4 days, longest 47). Neighbouring labels share 20 of their 21 returns, so $P(y_t=1\mid y_{t-1}=1)=0.86$. The usable version of this persistence is weaker: after a losing month, the rate is 23.4\,\%, against 13.2\,\% after a winning month.
+\item \textbf{Asymmetric costs.} With the short-variance P\&L $(\mathrm{VIX}_t/100)^2-RV^2_{t+1\to t+21}$, a losing month costs on average 0.0455 and a winning month earns 0.0211: a loss is worth 2.16 gains. The cost-sensitive threshold is therefore $p^*=0.0211/(0.0211+0.0455)=0.317$; it will be applied in week~3, once the probabilities are calibrated.
+\end{itemize}
+
+\section{Feature analysis (training period only)}
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\linewidth]{univariate_auc.png}
+\caption{ROC-AUC of each feature used alone. Above 0.5, higher values go with more losing days; below 0.5, lower values do.}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Weak individual signal.} The univariate ROC-AUC ranges from 0.52 to 0.58. The best features are the 21-day change of the credit spread (0.583) and the 21-day S\&P\,500 return (0.565, inverted: falling markets go with more losing days). The VIX level alone is the weakest feature (0.523): the size of the premium does not say whether it will be enough.
+\item \textbf{Redundant volatility block.} Correlations reach 0.96 between the VIX and log VIX, 0.88 between the VIX and the 21-day realized volatility, and 0.85 between the 21-day and 63-day realized volatilities. Coefficients of a linear model inside this block are unstable; regularisation or feature selection will be tested.
+\item \textbf{Complementary cross-asset features.} The largest absolute correlation of each with any other feature is 0.20 for the dollar, 0.33 for Brent, 0.34 for volume and 0.46 for the credit-spread change.
+\item \textbf{Heavy tails.} Skewness goes up to 3.4 (5-day realized volatility), and the days with $|z|>4$ fall mostly in 2008--2009 and 2020. These are real crises, so they are kept. Features are standardised inside the pipeline; a log transform of the volatilities is a week-3 candidate.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\linewidth]{feature_correlation.png}
+\caption{Correlation matrix of the 14 features (training period).}
+\end{figure}
+
+\section{Training, validation and test sets}
+\begin{figure}[H]\centering
+\includegraphics[width=0.93\linewidth]{cv_design.png}
+\caption{Validation design. In each fold, 21 trading days separate the last training day from the first validation day (not visible at this scale).}
+\end{figure}
+\begin{itemize}
+\item \textbf{Test set:} 2023-01-03 -- 2026-08-26 (915 days). It is used once, in week~4. The 21 days of December 2022 are purged, because their target uses January 2023 returns.
+\item \textbf{Validation:} \texttt{TimeSeriesSplit(n\_splits=5, gap=21)} on the 8{,}239 training days. Each model is trained on the past and validated on the next 1{,}373 days (about 5.4 years). Thanks to the gap, the label window of the last training day ends before the first validation day. A shuffled $K$-fold would place days that share 20 of 21 returns on both sides of the split.
+\item \textbf{No leakage through preprocessing:} scaling (and, in week~3, resampling and feature selection) sits inside a pipeline fitted on the training fold only. The folds, metrics and bootstrap are coded once in \texttt{src/evaluation.py}, so week-3 models are compared on the same folds.
+\end{itemize}
+
+\section{Baselines}
+\begin{table}[H]\centering\small
+\caption{Baselines (scikit-learn estimators, evaluated by the same cross-validation).}\label{tab:baselines}
+\begin{tabularx}{\linewidth}{@{}l Y l Y@{}}
+\toprule
+Baseline & Score (for PR-AUC, ROC-AUC, Brier) & Decision & Why \\
+\midrule
+Majority class & training prevalence (constant) & always 0 & the naive model of objective~2; its PR-AUC equals the prevalence \\
+Persistence & frequency of $y=1$ in the training fold given last month's outcome & $y_{t-21}$ & volatility clusters; a rule with no fitted weights \\
+\textbf{Logistic regression, balanced} (main) & predicted probability & $\hat p_t\ge0.5$ & linear and interpretable; the weights $n/(2n_c)$ offset the 1\,:\,5.8 imbalance \\
+Logistic regression, unweighted & predicted probability & $\hat p_t\ge0.5$ & isolates the effect of the weights \\
+\bottomrule
+\end{tabularx}
+\end{table}
+The logistic regressions use default settings (L2 penalty, $C=1$) on standardised features: a baseline is not tuned.
+
+\section{Initial results (validation folds; test set not used)}
+\begin{table}[H]\centering\small
+\caption{Validation folds (1{,}373 days each) and PR-AUC per fold. The majority class scores the prevalence.}
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}cllrcccc@{}}
+\toprule
+Fold & Training & Validation & Losing & Prevalence & Persist. & Logit (bal.) & Logit (unw.) \\
+\midrule
+1 & Mar 1990 -- Jul 1995 & Aug 1995 -- Feb 2001 & 200 & 0.146 & 0.133 & 0.118 & 0.116 \\
+2 & Mar 1990 -- Jan 2001 & Feb 2001 -- Jul 2006 & 181 & 0.132 & 0.183 & 0.290 & 0.305 \\
+3 & Mar 1990 -- Jun 2006 & Jul 2006 -- Jan 2012 & 276 & 0.201 & 0.215 & 0.254 & 0.242 \\
+4 & Mar 1990 -- Dec 2011 & Jan 2012 -- Jun 2017 & 182 & 0.133 & 0.129 & 0.131 & 0.135 \\
+5 & Mar 1990 -- May 2017 & Jun 2017 -- Nov 2022 & 298 & 0.217 & 0.246 & 0.264 & 0.267 \\
+\midrule
+Mean & & & & 0.166 & 0.181 & \textbf{0.211} & 0.213 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Mean over the 5 validation folds ($\pm$ standard deviation across folds). Recall, precision, F1 and accuracy use the decision rule of Table~\ref{tab:baselines}; ``Flagged'' is the share of days predicted as losing.}
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Model & PR-AUC & ROC-AUC & Brier & Recall & Precision & F1 & Accuracy & Flagged \\
+\midrule
+Majority class & 0.166 $\pm$ 0.040 & 0.500 & 0.142 & 0.000 & 0.000 & 0.000 & 0.834 & 0.0\,\% \\
+Persistence & 0.181 $\pm$ 0.051 & 0.523 & 0.141 & 0.240 & 0.241 & 0.241 & 0.752 & 16.5\,\% \\
+\textbf{Logistic (balanced)} & 0.211 $\pm$ 0.081 & 0.572 & 0.249 & 0.465 & 0.216 & 0.290 & 0.632 & 35.3\,\% \\
+Logistic (unweighted) & 0.213 $\pm$ 0.083 & 0.573 & 0.152 & 0.019 & 0.081 & 0.029 & 0.814 & 2.7\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{baseline_pr_auc_by_fold.png}
+\caption{Validation PR-AUC per fold. The black line is the majority class, whose PR-AUC equals the fold prevalence.}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\caption{Differences in mean PR-AUC, with 95\,\% moving-block bootstrap intervals (blocks of 21 days resampled inside each validation fold, 2{,}000 draws, fitted models held fixed).}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Comparison & Difference & 95\,\% interval \\
+\midrule
+Logistic (balanced) $-$ majority class & $+0.046$ & $[+0.020,\ +0.089]$ \\
+Persistence $-$ majority class & $+0.016$ & $[+0.001,\ +0.039]$ \\
+Logistic (balanced) $-$ persistence & $+0.030$ & $[+0.010,\ +0.060]$ \\
+Logistic (balanced) $-$ logistic (unweighted) & $-0.001$ & $[-0.013,\ +0.008]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Reading of the results.}
+\begin{enumerate}
+\item \textbf{The naive model is beaten on validation (objective~2).} The main baseline gains +0.046 of PR-AUC over the majority class, and the interval excludes zero. It catches 46.5\,\% of losing days while flagging 35.3\,\% of all days; among the flagged days, 21.6\,\% are losing days, against a base rate of 16.6\,\%.
+\item \textbf{The gain is not stable over time.} On fold~1 (1995--2001) the logistic regression is below the majority class (0.118 against 0.146). Its training data, 1990--1995, contain only 72 losing days. On fold~4 (2012--2017) it is level with the majority class. The gain comes from folds 2, 3 and 5. The bootstrap interval measures the noise within the validation data, not this variation between periods.
+\item \textbf{Persistence carries a small but real signal} (+0.016 over the prevalence). The logistic regression beats it by +0.030 [0.010, 0.060].
+\item \textbf{Class weights change the decisions, not the ranking.} The PR-AUC is the same with and without weights. Without weights the model flags 2.7\,\% of days and its recall falls to 0.02.
+\item \textbf{The probabilities are not usable as they are.} A constant equal to the training prevalence has a Brier score of 0.142. Both logistic regressions score worse: 0.249 with weights and 0.152 without. Calibration is required before the cost-sensitive threshold $p^*=0.317$ can be applied.
+\item \textbf{Accuracy would rank the models backwards:} 0.834 for the majority class, 0.632 for the main baseline.
+\item \textbf{What the model learned.} Fitted on the whole training period, at the median values of the features, +1 VIX point lowers the log-odds by 0.083 and +1 point of realized volatility (all three horizons) raises them by 0.065. The model flags danger when realized volatility is high relative to the VIX, that is, when the premium leaves a thin cushion.
+\end{enumerate}
+
+\section{Next steps (week 3)}
+All week-3 work uses the same folds and functions (\texttt{src/evaluation.py}), and the test set stays untouched:
+\begin{itemize}
+\item calibration inside the folds (Platt, isotonic) and the cost-sensitive threshold $p^*$;
+\item the imbalance strategies from the course (class weights, SMOTE, Tomek links, NearMiss) in \texttt{imblearn} pipelines;
+\item non-linear models: $k$-NN, SVM, decision tree, random forest, gradient boosting;
+\item a log transform of the volatilities, and a with/without comparison for each feature family.
+\end{itemize}
+
+\textbf{Deliverables} (all paths relative, seed fixed):
+\begin{itemize}
+\item clean dataset: \nolinkurl{data/processed/vix_dataset.csv}, rebuilt by \nolinkurl{src/build_dataset.py};
+\item code: \nolinkurl{src/evaluation.py} (splits, metrics, bootstrap) and \nolinkurl{src/baselines.py};
+\item executed notebooks: \nolinkurl{notebooks/01_data_preparation_and_exploration.ipynb}, \nolinkurl{notebooks/02_validation_and_baselines.ipynb};
+\item result tables and figures in \nolinkurl{results/}; pinned \nolinkurl{requirements.txt}; \nolinkurl{ai_governance/}.
+\end{itemize}
+
+\end{document}

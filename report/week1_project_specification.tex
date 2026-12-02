@@ -1,0 +1,134 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.3em}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.3ex}{0.6ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55ex}
+
+\begin{document}
+
+{\centering
+{\Large\bfseries Project Specification --- Week 1}\\[0.4ex]
+Machine Learning --- ESILV A4, Financial Engineering major \hfill 25 November 2026\par}
+\vspace{0.6ex}\hrule
+
+\section{Project Title}
+\textbf{Will the Volatility Seller Lose Next Month? Predicting when S\&P\,500 realized volatility exceeds the VIX.}
+
+\section{Team Members}
+Alexandre Damianos $\cdot$ Maximilien Bernard $\cdot$ Hadrien Bertin $\cdot$ Julie Yerolymos
+
+\section{Context and Motivation}
+Options desks and systematic funds earn a steady income by \emph{selling volatility}: they sell S\&P\,500 options or variance swaps, collect a premium priced by the implied volatility (the VIX index), and pay out the volatility that is actually realized. The activity works like insurance. Over 1990--2026 the seller wins on 85.8\,\% of trading days, because implied volatility usually exceeds realized volatility (the \emph{variance risk premium}). Losses, however, are concentrated in a few episodes (2008, March 2020, August 2024, April 2025) and are large: on average a losing month costs \textbf{2.2 times} what a winning month earns. A tool that flags these months in advance has direct value for risk management, and the problem combines the main themes of the course: class imbalance, asymmetric costs and data leakage.
+
+\section{Problem Statement}
+For each trading day $t$, using only information available at the close of $t$, we predict
+\[
+y_t=\mathbf{1}\!\left\{RV_{t+1\to t+21}>\frac{\mathrm{VIX}_t}{100}\right\},\qquad
+RV_{t+1\to t+21}=\sqrt{\frac{252}{21}\sum_{k=1}^{21}r_{t+k}^2},\quad r_t=\ln\frac{S_t}{S_{t-1}},
+\]
+where $S_t$ is the S\&P\,500 close and $\mathrm{VIX}_t$ the implied volatility for the next 30 days. Example: on 21/02/2020 the VIX priced 17.1\,\% while the next 21 days realized 88.1\,\% (Covid crash), so $y=1$.
+
+\textbf{Research question:} \emph{can market and cross-asset information observed at the close of day $t$ predict, better than simple baselines, whether the next month will be a losing month for a volatility seller --- and does a cost-sensitive decision rule built on this prediction reduce the seller's losses?}
+
+\section{Project Objectives}
+\begin{enumerate}
+\item Build a clean, leakage-free daily dataset, with an automated test checking that no feature uses future information.
+\item Beat the naive model that always predicts ``no losing month'' on the 2023--2026 test set: PR-AUC above the class prevalence and a non-zero recall; then measure whether more complex models add value over the logistic regression.
+\item Compare the imbalance strategies seen in class (class weights, SMOTE, Tomek links, NearMiss) under the same temporal validation.
+\item Turn probabilities into decisions with a cost-sensitive threshold, and show whether ``sell only when the model says safe'' improves the average P\&L and the worst losses of the seller relative to ``always sell'' on the test period.
+\item Measure what each family of features contributes (volatility, volume, dollar, oil, credit), with a with/without comparison on identical folds.
+\end{enumerate}
+
+\section{Dataset Description}
+\noindent\begin{minipage}{\linewidth}
+\textbf{Main variables (raw daily data):}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXll@{}}
+\toprule
+Variable & Description & Period & Rows \\
+\midrule
+S\&P\,500 close and volume & daily closing level and traded volume of the index & 1980--2026 & 11{,}779 \\
+VIX & daily close of the implied volatility index (next 30 days) & 1990--2026 & 9{,}278 \\
+Dollar index & daily exchange rates of six major currencies against the USD, combined with the DXY weights & 1971--2026 & 14{,}012 \\
+Brent & daily spot price of Brent crude oil (USD per barrel) & 1987--2026 & 9{,}132 \\
+BAA10Y & credit spread: Baa corporate yield minus 10-year Treasury yield & 1990--2026 & 9{,}541 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\end{minipage}
+
+After alignment on the S\&P\,500 trading calendar, the common period covers about 9{,}200 trading days (1990--2026). The target and the derived features (realized volatilities, returns, changes over 1 week and 1 month) will be computed from these variables during preprocessing (week 2).
+
+\textbf{Dataset links} (official sources, open and public):
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Data & Official link \\
+\midrule
+S\&P\,500 & \url{https://finance.yahoo.com/quote/\%5EGSPC/history} \\
+VIX & \url{https://www.cboe.com/tradable-products/vix/vix-historical-data/} \\
+Dollar index & \url{https://www.federalreserve.gov/releases/h10/} (Federal Reserve H.10 exchange rates) \\
+Brent & \url{https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=RBRTE&f=D} \\
+BAA10Y & \url{https://fred.stlouisfed.org/series/BAA10Y} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Why it is suitable:} a real class imbalance (1:6), an economic cost matrix, features from several asset classes, and a genuine leakage risk to control. The S\&P\,500, VIX, Brent and credit-spread series were cross-checked against FRED (identical values on every date checked), and the rebuilt dollar index against published DXY closes.
+
+\textbf{Data-quality issues identified:} VIX values published on non-trading days and trading days without a VIX value (38 rows); erroneous volume records in the Yahoo series (1996, 2011, 2023); a negative WTI oil price on 20/04/2020 (hence the choice of Brent); extreme values (e.g.\ S\&P\,500 $-12.0\,\%$ on 16/03/2020) that are real events and must be kept.
+
+\textbf{Limitations:} volatility spikes are hard to predict, so the signal is expected to be weak; overlapping targets (consecutive days share 20 of 21 future returns, so about 9{,}200 daily rows contain only about 430 independent months); realized volatility estimated from daily closes only; Yahoo data restricted to educational use.
+
+\section{Machine Learning Task}
+Supervised \textbf{binary classification} on time-ordered, imbalanced tabular data. The model outputs a probability $\hat p_t$ that the coming month is a losing month; a threshold turns it into a decision (sell or do not sell volatility).
+
+\section{Baseline Strategy}
+\begin{itemize}
+\item \textbf{Majority class (``always 0'')}: high accuracy (about 85\,\% of days are negative) but zero recall. It shows why accuracy is not a valid metric here.
+\item \textbf{Persistence}: predict the outcome of the last completed month, since volatility tends to cluster.
+\item \textbf{Main baseline --- logistic regression} (standardized features, \texttt{class\_weight="balanced"}): simple, reproducible, interpretable through its coefficients, and it produces probabilities that can be calibrated, which the cost-sensitive threshold requires.
+\end{itemize}
+More advanced models ($k$-NN, SVM with RBF kernel, decision tree, random forest, gradient boosting, an ensemble, and one model outside the course: an LSTM) will be judged against these baselines.
+
+\section{Evaluation Strategy}
+\begin{itemize}
+\item \textbf{Chronological split, no shuffling:} training and validation on 1990 -- November 2022; test on January 2023 -- August 2026, used once at the end. The 21 days of December 2022 are \emph{purged} because their target overlaps the test period.
+\item \textbf{Validation:} \texttt{TimeSeriesSplit} with 5 folds and \texttt{gap=21} on the training period (the model is always trained on the past and validated on the following period), used for model selection and hyper-parameter tuning.
+\item \textbf{Leakage control:} scaling, resampling and feature selection fitted inside each training fold (\texttt{imblearn} pipelines); an automated look-ahead test recomputes every feature with data truncated at $t$.
+\item \textbf{Metrics:} PR-AUC (main metric; a random model scores about the prevalence), ROC-AUC, recall, precision, F1 and confusion matrix at the chosen threshold, Brier score for calibration.
+\item \textbf{Decision and economic evaluation:} with $C_{FN}$ the mean loss when $y=1$ and $C_{FP}$ the mean premium forgone when $y=0$ (training period only), predict 1 if $\hat p_t\ge C_{FP}/(C_{FP}+C_{FN})$. The resulting rule is compared with ``always sell'' on the test period (average P\&L, worst month).
+\item \textbf{Uncertainty:} block-bootstrap confidence intervals (blocks of 21 days) on test metrics and on model differences.
+\end{itemize}
+
+\section{Initial Work Plan}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+Module & Tasks & Owner \\
+\midrule
+M1 --- Data & data collection, quality audit, cleaning, target construction, leakage tests & Maximilien Bernard \\
+M2 --- Exploration & descriptive statistics, target distribution, correlations, feature analysis & Hadrien Bertin \\
+M3 --- Baseline & pipelines, baselines, imbalance strategies, calibration, cost-sensitive threshold & Alexandre Damianos \\
+M4 --- Models & grid search, random forest, boosting, ensemble, LSTM, final test evaluation & Julie Yerolymos \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Schedule:} week 1 --- project definition and dataset selection; week 2 --- data preparation, baselines and first results; week 3 --- advanced models and comparison with the baselines; week 4 --- final evaluation on the test set, report and presentation. Ownership is recorded in \texttt{CONTRIBUTIONS.md}; AI use in \texttt{PROMPT\_LOG.md} (including the AI-assisted construction of the dataset) and \texttt{AI\_AUDIT.md}.
+
+\end{document}
