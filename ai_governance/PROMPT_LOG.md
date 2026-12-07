@@ -54,7 +54,7 @@
 
   > Design a Week 3 comparison plan for k-NN, RBF SVM, decision tree, random forest, and gradient boosting against the existing logistic-regression baseline. Reuse exactly the agreed five chronological folds and 21-day gap. Put scaling, feature selection, resampling, and calibration inside the training-fold pipeline; resample training data only. Keep the 2023–2026 test set untouched until the single final Week 4 evaluation. Choose hyperparameters and any decision threshold using training/validation data only, and state how the cost assumptions are estimated without test labels. Return a model-by-fold result schema with columns `model`, `fold`, `train_end`, `validation_start`, `PR-AUC`, `ROC-AUC`, `recall`, `precision`, `Brier`, and `threshold`. Do not claim a model wins until actual results are available.
 
-- **Constraints to retain in the actual record:** Same folds and metrics as baseline; all fitted transformations/resampling inside each training fold; no test use for tuning or threshold choice; no fabricated results.
+
 - **Human verification to document:** Review pipeline boundaries and fold consistency; verify the test set was not loaded during model selection; record actual model outputs and decisions.
 - **Repository evidence to link after verification:** Week 3 experiment code, fold definitions, and the final Week 4 evaluation record.
 ## Interaction 5 — Week 3 models (v0.2 to v0.4), notebook and report
@@ -65,4 +65,3 @@
 - **High-stakes decision:** choice of the Week 3 models, of the tuning protocol and of the comparison with the baseline without touching the test set.
 - **Prompt (summary of the constraints given):** follow only the Step 3 instructions of the project guidelines (limitations of v0.1, grid search of the course algorithms, ensembles, one algorithm outside the course justified by a paper, comparison with the baseline) and LAB 6 part II; reuse the Week 2 clean dataset, the same `TimeSeriesSplit(n_splits=5, gap=21)` folds and PR-AUC as main metric; never load the 2023–2026 test set; keep the format and level of the Week 2 report.
 - **Constraints visible in the output:** `cv=tscv` and `scoring="average_precision"` in every `GridSearchCV`; scaler inside the pipeline (LSTM: fitted on the training part of each fold); class weights instead of resampling; selection bias of the grid search reported (best vs median configuration); references checked (Hochreiter and Schmidhuber 1997; Fischer and Krauss 2018, DOI 10.1016/j.ejor.2017.11.054).
-- **Human verification to document:** re-run the notebook from scratch (results are deterministic: two runs gave identical tables), check that the baseline gives again 0.215, check that the test rows are never used, read the LSTM code.

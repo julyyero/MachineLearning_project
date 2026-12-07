@@ -1,8 +1,8 @@
-,configurations,best hyperparameters,best PR-AUC,median PR-AUC of the grid
-Logistic regression (tuned),10,"{'C': 0.001, 'penalty': 'l2'}",0.22350538527862068,0.21584558553148836
-Decision tree,30,"{'max_depth': 3, 'min_samples_leaf': 1}",0.19501039569932893,0.1823868071727664
-k-NN,12,"{'n_neighbors': 200, 'weights': 'uniform'}",0.20465850497806848,0.19573817739708738
-SVM (RBF kernel),9,"{'C': 0.1, 'gamma': 0.01}",0.22510133131689253,0.18950744725249682
-Random forest,8,"{'max_depth': 3, 'min_samples_leaf': 100}",0.20427606379564311,0.195119579513193
-Gradient boosting,8,"{'learning_rate': 0.03, 'max_depth': 3, 'max_iter': 100}",0.19603009593466297,0.19312517435465504
-Bagging (decision trees),12,"{'estimator__max_depth': 3, 'max_samples': 1.0, 'n_estimators': 50}",0.20284930245807722,0.1895993856314392
+,configurations,best hyperparameters,best PR-AUC,median PR-AUC of the grid,worst PR-AUC of the grid,best value on a border,data_type
+Logistic regression (tuned),10,"C=0.01, penalty=l2",0.16161946604120841,0.161135964563046,0.13450036469730126,-,SIMULATED_TARGET
+Decision tree,30,"max_depth=6, min_samples_leaf=50",0.4970099201543981,0.4242941675049103,0.2132437940625896,-,SIMULATED_TARGET
+k-NN,12,"n_neighbors=200, weights=distance",0.27948293630908044,0.2455532949094043,0.16787912342011138,-,SIMULATED_TARGET
+SVM (RBF kernel),16,"C=10, gamma=0.01",0.314709155293985,0.2511108763422548,0.16564024061752822,-,SIMULATED_TARGET
+Random forest,12,"max_depth=8, min_samples_leaf=20",0.49113279224237516,0.4823209170558767,0.45942830002050883,-,SIMULATED_TARGET
+Gradient boosting,27,"learning_rate=0.01, max_depth=2, max_iter=300",0.5263023652654374,0.48985812416106433,0.20546264170158754,"learning_rate, max_iter",SIMULATED_TARGET
+Bagging (decision trees),30,"max_depth=2, max_samples=0.3, n_estimators=200",0.5261676809544289,0.4870332361019273,0.2739922824183699,n_estimators,SIMULATED_TARGET
