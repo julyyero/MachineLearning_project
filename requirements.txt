@@ -6,3 +6,4 @@ scikit-learn==1.7.2
 yfinance==1.8.0
 jupyter==1.1.1
 nbformat==5.10.4
+torch==2.15.0

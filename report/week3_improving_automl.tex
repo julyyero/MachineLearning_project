@@ -1,0 +1,227 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\setlist{nosep,leftmargin=1.3em}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.6ex}{0.7ex}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{1.1ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55ex}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+{\centering
+{\Large\bfseries Week 3 --- Improving the Standard AutoML}\\[0.5ex]
+\emph{Will the Volatility Seller Lose Next Month?}\\[0.4ex]
+Alexandre Damianos $\cdot$ Maximilien Bernard $\cdot$ Hadrien Bertin $\cdot$ Julie Yerolymos\\[0.2ex]
+Machine Learning --- ESILV A4, Financial Engineering major --- December 2026\par}
+\vspace{0.8ex}\hrule\vspace{1ex}
+
+\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
+\textbf{Summary.} Same target, data, folds and metric as week~2; the 2023--2026 test set is still not used. Every number and figure of this report comes from the executed notebook \nolinkurl{notebooks/week3/week3_improving_automl.ipynb}.
+\begin{itemize}
+\item \textbf{Version 0.2 --- six course algorithms tuned by grid search} (logistic regression, decision tree, $k$-NN, SVM, random forest, gradient boosting). The best mean validation PR-AUC are the SVM (\textbf{0.225}) and the tuned logistic regression (\textbf{0.224}), against \textbf{0.215} for the week-2 baseline. The gains are small compared with the variation between folds.
+\item \textbf{The tree models overfit:} training PR-AUC between 0.42 and 0.58, validation PR-AUC around 0.20, even with shallow trees.
+\item \textbf{Version 0.3 --- ensembles} (bagging, soft voting): 0.203 and 0.208, no gain over the baseline.
+\item \textbf{Version 0.4 --- an LSTM network} (outside the course, after Fischer and Krauss, 2018): 0.154, below the majority class (0.166). It learns the training period (0.56) but does not generalise.
+\item \textbf{Conclusion:} the signal is weak and mostly linear. The strongly regularised logistic regression is the most reliable model; the SVM is the challenger but is very unstable across periods.
+\end{itemize}
+\end{minipage}}
+
+\smallskip
+{\small\textbf{Module owners (week-1 plan):} M4 models, grid search, ensembles and LSTM --- Julie Yerolymos; M3 baseline and folds reused from week~2 --- Alexandre Damianos; M1 data --- Maximilien Bernard; M2 exploration --- Hadrien Bertin.\par}
+
+\section{Limitations of the last version (v0.1)}
+The week-2 version is a balanced logistic regression with default settings on the 13 standardised features (mean validation PR-AUC 0.215). Table~\ref{tab:limits} lists its limits and what this week changes.
+
+\begin{table}[H]\centering\small
+\caption{Limitations of version 0.1 and answers of week~3.}\label{tab:limits}
+\begin{tabularx}{\linewidth}{@{}Y Y Y@{}}
+\toprule
+Limitation (week~2) & Consequence & Week-3 answer \\
+\midrule
+Linear decision boundary; low training PR-AUC (0.18 to 0.27) & underfitting: the risk seems to come from combinations of features (a low VIX \emph{with} a high past volatility) & non-linear models: tree, $k$-NN, SVM with RBF kernel, random forest, gradient boosting \\
+No tuning ($C=1$ by default) & regularisation not adapted to the correlated volatility block & \texttt{GridSearchCV} for every model, including the logistic regression (L1 and L2) \\
+One single model & its errors are not compensated & bagging and soft voting (LAB~6) \\
+Each day is seen alone & the path of the features over the last weeks is ignored & an LSTM network reading the last 21 days (outside the course) \\
+Small and unstable gain (standard deviation 0.071 across folds) & a model must be compared fold by fold & same folds, results per fold \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Learning and testing plan}
+\begin{itemize}
+\item \textbf{Data:} the clean dataset of week~2 (\nolinkurl{notebooks/week2/data/clean_dataset.csv}), same 13 features; the future volatility \texttt{fwd\_rv} is never a feature.
+\item \textbf{Training period:} April 1990 -- November 2022 (8{,}231 days). The test period (2023--2026) is not loaded in any model of this week.
+\item \textbf{Validation:} \texttt{TimeSeriesSplit(n\_splits=5, gap=21)}, the folds of week~2. The \emph{same} folds are used to tune the hyperparameters and to compare the models. Recomputed on these folds, the baseline gives again 0.215.
+\item \textbf{No leakage through preprocessing:} the scaler is inside the \texttt{Pipeline} (for the LSTM, fitted on the training part of each fold).
+\item \textbf{Imbalance (1\,:\,5.8):} as in the baseline, the losing days get more weight (\texttt{class\_weight="balanced"}, or the same weight in the LSTM loss). Only $k$-NN has no class weights.
+\item \textbf{Metrics:} PR-AUC is the main metric (Lesson~3; the floor is the share of losing days of the fold). We also report ROC-AUC, and recall, precision and F1 with the default decision rule of each model.
+\item \textbf{Overfitting control:} PR-AUC on the training part vs the validation part of each fold; early stopping for the LSTM.
+\item \textbf{Selection bias:} the best configuration of a grid is chosen on the 5 validation folds and evaluated on the same folds, so its score is a bit optimistic. We report the median configuration of each grid as a reference; the unbiased check is the test set in week~4.
+\end{itemize}
+
+\section{Version 0.2: grid search of the course algorithms}
+We avoid the traps of LAB~6 (exercise~1): \texttt{cv} is our \texttt{TimeSeriesSplit} (the default \texttt{cv=5} is not chronological), \texttt{scoring="average\_precision"} instead of accuracy, the scaler is refitted in each fold, and the test set is never used to choose a hyperparameter. The grids include settings that overfit (fully grown trees, leaves of 1 day, 5 neighbours) to see the bias-variance trade-off.
+
+\begin{table}[H]\centering\small
+\caption{Grid search on the 5 validation folds (scoring: PR-AUC). Week-2 baseline: 0.215.}\label{tab:grid}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}l Y >{\raggedright\arraybackslash}p{3.2cm} c c@{}}
+\toprule
+Model & Grid & Best hyperparameters & Best & Median \\
+\midrule
+Logistic regression & $C\in\{0.001,0.01,0.1,1,10\}$, L1/L2 (10) & $C=0.001$, L2 & 0.224 & 0.216 \\
+Decision tree & depth $\in\{2,3,4,6,8,\text{none}\}$, min.\ leaf $\in\{1,20,50,100,200\}$ (30) & depth 3, min.\ leaf 1 & 0.195 & 0.182 \\
+$k$-NN & $k\in\{5,25,50,100,200,400\}$, uniform/distance (12) & $k=200$, uniform & 0.205 & 0.196 \\
+SVM, RBF kernel & $C\in\{0.1,1,10\}$, $\gamma\in\{\text{scale},0.01,0.1\}$ (9) & $C=0.1$, $\gamma=0.01$ & 0.225 & 0.190 \\
+Random forest & 200 trees; depth $\in\{3,5,8,\text{none}\}$, min.\ leaf $\in\{20,100\}$ (8) & depth 3, min.\ leaf 100 & 0.204 & 0.195 \\
+Gradient boosting & learning rate $\in\{0.03,0.1\}$, depth $\in\{2,3\}$, iterations $\in\{100,300\}$ (8) & 0.03, depth 3, 100 & 0.196 & 0.193 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+\item \textbf{The grids always choose the simplest settings:} the strongest regularisation of the logistic regression ($C=0.001$), a small $\gamma$ for the SVM (smooth boundary), depth~3 and leaves of 100 days for the forest, the smallest learning rate and number of iterations for boosting. More complexity does not pay on this problem.
+\item \textbf{Bias-variance trade-off (LAB~6).} A fully grown tree (no depth limit, leaves of 1 day) reaches a training PR-AUC of 1.000 in every fold but only 0.171 on validation on average, barely above the floor (0.166): it learns the noise of each day. Limiting the depth to 3 gives 0.195.
+\item \textbf{Selection bias.} The SVM has the largest gap between its best and median configuration (0.225 against 0.190): part of its score comes from choosing the luckiest configuration. For the logistic regression the gap is small (0.224 against 0.216), so its result is more robust.
+\end{itemize}
+
+\section{Version 0.3: ensemble learning}
+\begin{itemize}
+\item \textbf{Bagging of decision trees.} As in LAB~6 we tune the number of trees $\{50,200\}$, the share of data per tree \texttt{max\_samples} $\in\{0.3,1.0\}$ and the depth $\{3,6,\text{none}\}$. Best: 50 trees of depth~3 on the full sample, PR-AUC 0.203 (median of the grid 0.190).
+\item \textbf{Soft voting.} A \texttt{VotingClassifier} averages the probabilities of three different tuned models: the logistic regression (linear), the random forest (bagging) and gradient boosting (boosting). PR-AUC 0.208.
+\item The SVM is not in the vote: \texttt{SVC} gives a distance, not a probability, and \texttt{probability=True} would add an internal random 5-fold cross-validation that ignores the time order.
+\end{itemize}
+
+\section{Version 0.4: an algorithm outside the course, the LSTM network}
+\textbf{Why.} All the previous models see each day alone. The risk of a losing month may also depend on the \emph{path} of the market over the last weeks (a volatility rising slowly, a credit spread widening day after day). A Long Short-Term Memory network \cite{hochreiter} is a recurrent network that reads a sequence step by step and keeps a memory cell, with gates that decide what to keep and what to forget; it was designed to learn dependencies over many steps without the vanishing gradient of simple recurrent networks.
+
+\textbf{Reference paper.} Fischer and Krauss \cite{fischer} predict the daily direction of the S\&P\,500 stocks from 1992 to 2015 with an LSTM, and compare it with a random forest, a deep feed-forward network and a logistic regression. The LSTM is the best model, but its advantage almost disappears after 2010. The setting is close to ours (daily S\&P\,500 data, binary target, the same comparison models), and the paper warns that the gain can be unstable over time.
+
+\textbf{Implementation (PyTorch).} Input of day $t$: the 13 standardised features of days $t-20$ to $t$ (only the past). One LSTM layer of 32 units, dropout 0.2, one output (logit of a losing month). Binary cross-entropy with a weight $n_0/n_1$ on the losing days (same idea as \texttt{class\_weight="balanced"}). Adam, learning rate 0.001, batches of 64, at most 30 epochs. \textbf{Early stopping:} inside the training part of each fold, the last 20\,\% of the days (after a 21-day gap) are kept aside; training stops when their PR-AUC has not improved for 5 epochs, and the best epoch is kept. Scaler fitted on the training part of the fold; seed fixed.
+
+\textbf{Result.} The best epochs are early (1 to 13), and the validation PR-AUC is 0.154 on average, below the share of losing days (0.166) in 4 folds out of 5 (Table~\ref{tab:folds}).
+
+\section{Results (validation folds; test set not used)}
+\begin{table}[H]\centering\small
+\caption{Mean over the 5 validation folds ($\pm$ standard deviation across folds for the PR-AUC). Recall, precision and F1 use the default decision rule of each model. Train: PR-AUC on the training part of the folds. Last column: folds where the model beats the baseline v0.1.}\label{tab:metrics}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+Version & Model & PR-AUC & ROC-AUC & Recall & Precision & F1 & Train & $>$ v0.1 \\
+\midrule
+v0.1 & Logistic reg.\ (baseline) & 0.215 $\pm$ 0.071 & 0.573 & 0.477 & 0.198 & 0.273 & 0.224 & -- \\
+\midrule
+v0.2 & Logistic reg., tuned & \textbf{0.224} $\pm$ 0.084 & 0.568 & 0.432 & 0.201 & 0.270 & 0.207 & 4/5 \\
+ & Decision tree & 0.195 $\pm$ 0.040 & 0.541 & 0.314 & 0.176 & 0.196 & 0.223 & 1/5 \\
+ & $k$-NN & 0.205 $\pm$ 0.063 & 0.542 & 0.000 & 0.000 & 0.000 & 0.290 & 2/5 \\
+ & SVM, RBF kernel & \textbf{0.225} $\pm$ 0.112 & 0.561 & 0.352 & 0.206 & 0.255 & 0.280 & 3/5 \\
+ & Random forest & 0.204 $\pm$ 0.078 & 0.543 & 0.294 & 0.203 & 0.230 & 0.430 & 2/5 \\
+ & Gradient boosting & 0.196 $\pm$ 0.057 & 0.534 & 0.302 & 0.200 & 0.231 & 0.579 & 1/5 \\
+\midrule
+v0.3 & Bagging (decision trees) & 0.203 $\pm$ 0.064 & 0.550 & 0.275 & 0.200 & 0.224 & 0.420 & 1/5 \\
+ & Soft voting (LR+RF+GB) & 0.208 $\pm$ 0.080 & 0.557 & 0.339 & 0.222 & 0.258 & 0.485 & 2/5 \\
+\midrule
+v0.4 & LSTM & 0.154 $\pm$ 0.049 & 0.465 & 0.136 & 0.125 & 0.128 & 0.560 & 1/5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{PR-AUC per validation fold (1{,}371 days each). The majority class scores the share of losing days of the fold.}\label{tab:folds}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & Fold 1 & Fold 2 & Fold 3 & Fold 4 & Fold 5 & Mean \\
+ & 1995--2001 & 2001--2006 & 2006--2012 & 2012--2017 & 2017--2022 & \\
+\midrule
+Share of losses (majority class) & 0.150 & 0.129 & 0.201 & 0.133 & 0.217 & 0.166 \\
+Persistence & 0.170 & 0.182 & 0.215 & 0.129 & 0.246 & 0.189 \\
+Logistic regression v0.1 (baseline) & 0.127 & 0.276 & 0.264 & 0.151 & 0.260 & 0.215 \\
+\midrule
+Logistic regression, tuned & 0.144 & 0.310 & 0.274 & 0.123 & 0.266 & 0.224 \\
+Decision tree & 0.170 & 0.220 & 0.229 & 0.136 & 0.219 & 0.195 \\
+$k$-NN & 0.175 & 0.277 & 0.214 & 0.113 & 0.243 & 0.205 \\
+SVM, RBF kernel & 0.147 & 0.399 & 0.194 & 0.118 & 0.267 & 0.225 \\
+Random forest & 0.144 & 0.299 & 0.221 & 0.107 & 0.249 & 0.204 \\
+Gradient boosting & 0.140 & 0.267 & 0.217 & 0.135 & 0.221 & 0.196 \\
+Bagging (decision trees) & 0.164 & 0.272 & 0.224 & 0.112 & 0.242 & 0.203 \\
+Soft voting (LR + RF + GB) & 0.140 & 0.317 & 0.217 & 0.121 & 0.245 & 0.208 \\
+LSTM & 0.147 & 0.117 & 0.210 & 0.099 & 0.198 & 0.154 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{week3_model_comparison.png}
+\caption{Gain over the majority class (PR-AUC minus the share of losing days of the fold). Small dots: folds 1 to 5; diamond: mean; dashed line: mean gain of the baseline.}\label{fig:comparison}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{week3_overfitting.png}
+\caption{PR-AUC on the training part and on the validation part of the folds (mean of 5 folds).}\label{fig:overfit}
+\end{figure}
+
+\begin{figure}[H]\centering
+\begin{minipage}{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{week3_pr_curves.png}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{week3_forest_importance.png}
+\end{minipage}
+\caption{Left: precision-recall curves, the 5 validation folds put together (September 1995 -- November 2022). Right: feature importance of the random forest fitted on the whole training period.}\label{fig:pr}
+\end{figure}
+
+\textbf{Reading of the results.}
+\begin{enumerate}
+\item \textbf{No model clearly beats the baseline.} The best means, SVM (0.225) and tuned logistic regression (0.224), are only 0.01 above the baseline (0.215), while the standard deviation across folds is 0.07 to 0.11 (Table~\ref{tab:metrics}). The ranking changes from one fold to another (Figure~\ref{fig:comparison}).
+\item \textbf{The tuned logistic regression is the most reliable improvement.} It beats the baseline in 4 folds out of 5, its grid is not sensitive to the choice (median 0.216), and its training and validation scores are close (0.207 and 0.224): no overfitting. The strong penalty ($C=0.001$) shrinks the coefficients of the correlated volatility block, which was the instability noted in week~2. It is still below the majority class in folds 1 and 4 (0.144 and 0.123), the calm periods.
+\item \textbf{The SVM wins on average because of one period.} Its mean comes from fold~2 (0.399, 2001--2006); it is below the majority class in 3 folds out of 5, it has the largest standard deviation (0.112) and the largest selection bias (best 0.225, median of the grid 0.190).
+\item \textbf{The non-linear tree models overfit} (Figure~\ref{fig:overfit}). Random forest, gradient boosting and bagging reach 0.42 to 0.58 on the training part but about 0.20 on validation, even with depth-3 trees and leaves of 100 days. They learn the crises of the training period (2008 for example), which do not repeat in the same way. The single decision tree overfits less (0.223 and 0.195) and is the only model above the majority class in all 5 folds, but its mean is low.
+\item \textbf{The ensembles do not help.} Soft voting (0.208) is below the tuned logistic regression alone (0.224): averaging models that overfit in the same direction does not remove their errors.
+\item \textbf{The LSTM fails.} With 0.154 it is below the majority class, and it memorises the training period (0.560). The early stopping chooses very early epochs (fold~4: epoch~1). Fischer and Krauss trained on hundreds of stocks at the same time; we have one single series in which consecutive days share 20 of their 21 future returns, so the number of independent examples is small (about 430 months over 1990--2026, week~1). The extra memory of the network learns noise. This is consistent with their finding that the advantage of the LSTM is not stable over time.
+\item \textbf{$k$-NN has a recall of 0 with its default rule} but a PR-AUC of 0.205: it ranks the days correctly a bit, but among 200 neighbours the losing days are never a majority (no class weights). The decision threshold matters as much as the model; it will be set from the costs in week~4.
+\item \textbf{Precision-recall curves} (Figure~\ref{fig:pr}, left). The SVM and the soft vote are slightly better than the baseline between 10\,\% and 30\,\% of recall (precision about 0.25 against 0.21), but all models join the no-skill line beyond 50\,\% of recall. With the folds put together, the baseline, the SVM and the soft vote have the same PR-AUC (about 0.20).
+\item \textbf{What the forest uses} (Figure~\ref{fig:pr}, right). The 21-day S\&P\,500 return (0.216) and the 21-day change of the credit spread (0.123) come first, as in the week-2 correlations; the importance of the volatility block is shared between its five correlated features.
+\end{enumerate}
+
+\textbf{Conclusion.} The signal is weak and mostly linear: the complex models do not find hidden combinations of features, they overfit. For week~4 we fix now, before looking at the test set, the models that will be evaluated once on 2023--2026: the baseline v0.1, the tuned logistic regression (main model) and the SVM (challenger).
+
+\section{Next steps (week 4)}
+\begin{itemize}
+\item one single evaluation of these three models on the test set (2023--2026), with block-bootstrap confidence intervals;
+\item calibration of the probabilities and a decision threshold set by the costs (a losing month costs about 2.2 times what a winning month earns, so $p^*\approx0.3$);
+\item P\&L of ``sell only when the model says safe'' compared with ``always sell'', and the final report.
+\end{itemize}
+
+\textbf{Deliverables} (all paths relative, seed fixed):
+\begin{itemize}
+\item executed notebook: \nolinkurl{notebooks/week3/week3_improving_automl.ipynb} (every number and figure of this report);
+\item result tables: \nolinkurl{notebooks/week3/results/}; figures: \nolinkurl{report/figures/week3_*.png};
+\item pinned \nolinkurl{requirements.txt} (now with \texttt{torch}); \nolinkurl{ai_governance/}.
+\end{itemize}
+
+\begin{thebibliography}{9}\small
+\bibitem{hochreiter} S.~Hochreiter and J.~Schmidhuber (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780.
+\bibitem{fischer} T.~Fischer and C.~Krauss (2018). Deep learning with long short-term memory networks for financial market predictions. \emph{European Journal of Operational Research}, 270(2), 654--669. \url{https://doi.org/10.1016/j.ejor.2017.11.054}
+\end{thebibliography}
+
+\end{document}

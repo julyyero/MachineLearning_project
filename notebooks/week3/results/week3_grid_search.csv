@@ -1,0 +1,8 @@
+,configurations,best hyperparameters,best PR-AUC,median PR-AUC of the grid
+Logistic regression (tuned),10,"{'C': 0.001, 'penalty': 'l2'}",0.22350538527862068,0.21584558553148836
+Decision tree,30,"{'max_depth': 3, 'min_samples_leaf': 1}",0.19501039569932893,0.1823868071727664
+k-NN,12,"{'n_neighbors': 200, 'weights': 'uniform'}",0.20465850497806848,0.19573817739708738
+SVM (RBF kernel),9,"{'C': 0.1, 'gamma': 0.01}",0.22510133131689253,0.18950744725249682
+Random forest,8,"{'max_depth': 3, 'min_samples_leaf': 100}",0.20427606379564311,0.195119579513193
+Gradient boosting,8,"{'learning_rate': 0.03, 'max_depth': 3, 'max_iter': 100}",0.19603009593466297,0.19312517435465504
+Bagging (decision trees),12,"{'estimator__max_depth': 3, 'max_samples': 1.0, 'n_estimators': 50}",0.20284930245807722,0.1895993856314392
