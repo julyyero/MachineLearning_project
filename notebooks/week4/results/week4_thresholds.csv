@@ -1,0 +1,7 @@
+,threshold
+real | Logistic regression (v0.1),inf
+real | Gradient boosting,inf
+real | Bagging (trees),0.6214614659656403
+simulated | Logistic regression (v0.1),inf
+simulated | Gradient boosting,0.6514089672904042
+simulated | Bagging (trees),0.6153929940546471

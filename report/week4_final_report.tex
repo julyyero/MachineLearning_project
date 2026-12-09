@@ -1,0 +1,257 @@
+% Final report (Week 4). Figures: report/figures/, created by the notebooks of weeks 2, 3 and 4.
+% To compile, from the report/ folder: pdflatex week4_final_report.tex (twice, for the references)
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\setlist{nosep,leftmargin=1.3em}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.8ex}{0.7ex}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{1.2ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6ex}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+\frenchspacing
+
+{\centering
+{\Large\bfseries Final Report --- Will the Volatility Seller Lose Next Month?}\\[0.6ex]
+Alexandre Damianos $\cdot$ Maximilien Bernard $\cdot$ Hadrien Bertin $\cdot$ Julie Yerolymos\\[0.2ex]
+Machine Learning --- ESILV A4, Financial Engineering major --- December 2026\\[0.2ex]
+\small Repository: \url{https://github.com/julyyero/MachineLearning_project}\par}
+\vspace{0.8ex}\hrule\vspace{1ex}
+
+\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
+\textbf{Summary.} We try to predict, each trading day, whether a seller of S\&P\,500 volatility will lose over the next month, i.e.\ whether the volatility realized over the next 21 days will be above the VIX. We built a leakage-free daily dataset (1990--2026, 13 features from five markets), a chronological validation plan, three baselines (week~2), ten models of increasing complexity including an LSTM (week~3), and one single evaluation on the unseen test period 2023--2026 (week~4).
+\begin{itemize}
+\item \textbf{Real target (the question of the project):} the week-2 logistic regression keeps a small skill on the test period (PR-AUC 0.184 for a floor of 0.102; the 95\% bootstrap interval of the difference with the floor is $[+0.008, +0.250]$). The more complex models do not beat it. Turned into a trading rule, the models rarely advise to stay out, and the gain over ``always sell'' is small and fragile.
+\item \textbf{Simulated target (positive control, week~3):} same features, but a target that depends on two of them. Here the tree models reach a test PR-AUC of 0.49 for a floor of 0.145 and their trading rule cuts the worst loss by a factor of about four. Our pipeline therefore finds a signal when there is one.
+\item \textbf{Conclusion:} with public market data only, a losing month for the seller is hard to predict beyond what the VIX already prices; the honest result of the project is a small but real skill of a simple model, not a profitable timing rule.
+\end{itemize}
+\end{minipage}}
+
+\section{Business case}
+Options desks and systematic funds earn a steady income by \emph{selling volatility}: they sell S\&P\,500 options or variance swaps, collect a premium priced by the implied volatility (the VIX), and pay the volatility that is actually realized. The activity works like insurance. Most of the time the implied volatility is above the realized one (the \emph{variance risk premium}, Carr and Wu, 2009; Bollerslev, Tauchen and Zhou, 2009), so the seller wins on about 85\% of the days over 1990--2026. But the losses come in a few episodes (2008, March 2020, August 2024, April 2025) and they are large: in week~1 we measured that a losing month costs on average 2.2 times what a winning month earns. A tool that flags these months in advance would help the risk management of the desk, which is directly linked to our Financial Engineering major.
+
+\section{Problem formalisation}
+For each trading day $t$, using only information available at the close of $t$, we predict
+\[
+y_t=\mathbf{1}\!\left\{RV_{t+1\to t+21}>\frac{\mathrm{VIX}_t}{100}\right\},\qquad
+RV_{t+1\to t+21}=\sqrt{\frac{252}{21}\sum_{k=1}^{21}r_{t+k}^2},\quad r_t=\ln\frac{S_t}{S_{t-1}}.
+\]
+It is a supervised binary classification on time-ordered, imbalanced tabular data. The model gives a probability $\hat p_t$ that the coming month is a losing month, and a threshold turns it into a decision: sell volatility or stay out. The economic value of a sale is measured by the P\&L of a short variance swap of one unit of variance notional, $(\mathrm{VIX}_t/100)^2 - RV_{t+1\to t+21}^2$, expressed in variance points ($\times10^4$).
+
+\section{Data description and preparation}
+\textbf{Sources.} Five public daily series: S\&P\,500 close and volume and VIX (Yahoo, Cboe values), the dollar index (Yahoo \texttt{DX-Y.NYB}), the Brent spot price (FRED \texttt{DCOILBRENTEU}, EIA) and the Baa credit spread (FRED \texttt{BAA10Y}). They are downloaded once and saved in \nolinkurl{notebooks/week2/data/raw/}, so the results do not change if a provider modifies its history.
+
+\textbf{Cleaning (week~2).} Every series is aligned on the S\&P\,500 trading calendar with the last value observed on or before $t$ (never a later value). We shift the credit spread and the dollar index by one day and Brent by five trading days, because they are published after the S\&P\,500 close (Brent once a week by the EIA). Twelve wrong volume records (1996, 2008, 2011, 2023) are replaced by the last correct value; real extreme days such as 16/03/2020 are kept. Nothing is imputed: 63 rows at the start (63-day windows) and the last 21 rows (future not known) are dropped, which leaves 9{,}212 days from April 1990 to October 2026.
+
+\textbf{Missing values.} Only the two FRED series have missing values in the raw files (bank holidays: Brent 1{,}173, credit spread 446); these rows are removed before the alignment. After the merge the only missing values are the first days created by the publication shifts, which disappear with the first 63 rows.
+
+\textbf{Features.} Thirteen features, all computed from data up to the close of $t$: the VIX and its 5-day change; the realized volatility over 5, 21 and 63 days; the 5- and 21-day S\&P\,500 returns; a volume ratio (5-day against 63-day median, in log); the 21-day returns of the dollar and of Brent; the credit spread and its 21-day change; and $y_{t-21}$, the target of the last \emph{completed} month ($y_{t-1}$ would use 20 future returns).
+
+\textbf{Leakage tests.} On 40 random days we delete all the data after $t$ and recompute every feature: the values are identical. No feature has a correlation above 0.11 in absolute value with the target, so none of them contains the answer.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.95\linewidth]{target_over_time.png}
+\caption{Top: VIX at $t$ and realized volatility over the next 21 days; the target is 1 when the realized volatility is above the VIX. Bottom: share of losing days per year (training period).}\label{fig:target}
+\end{figure}
+
+\section{Exploration (training period only)}
+\textbf{Imbalance.} The training period has 1{,}210 losing days out of 8{,}231 (14.7\%, a ratio of 1\,:\,5.8). Always predicting ``no loss'' gives 85.3\% accuracy and zero recall, so accuracy is never used to compare the models; the main metric is the PR-AUC, whose floor (no skill) is the share of losing days.
+
+\textbf{Not stable over time.} There is no losing day in 2003 and 2017, but 42.7\% in 2008 (Figure~\ref{fig:target}). Losing months come in clusters: after a losing month, 23.4\% of the days are losing days, against 13.2\% after a winning one.
+
+\textbf{Weak and non-linear signal.} All correlations with the target are below 0.11. A high VIX does not mean more losses (the share of losing days stays between 11\% and 19\% across the ten VIX deciles): when the VIX is high the market is agitated, but the seller is also paid more. What matters is the VIX \emph{compared with} the volatility to come, so a model has to combine features. The VIX and the three realized volatilities are correlated between 0.82 and 0.88; the other features bring different information.
+
+\textbf{Outliers.} Extreme returns (2008, 2020) are real market events and are kept; they are exactly the days the seller cares about. Only documented recording errors (volume) were corrected.
+
+\section{Methodology}
+\textbf{Split.} Training and validation: April 1990 -- November 2022 (8{,}231 days). Test: January 2023 -- August 2026 (918 days), used \emph{once} in week~4. The 21 days of December 2022 are purged, because their target uses 2023 returns. No shuffling: two consecutive days share 20 of their 21 future returns, so a random split would put almost the same row on both sides.
+
+\textbf{Validation.} \texttt{TimeSeriesSplit(n\_splits=5, gap=21)} on the training period: each model is trained on the past and validated on the next 1{,}371 days, with a gap of 21 days. The same folds are used for every model, for the grid searches and for the choice of the decision threshold.
+
+\textbf{No leakage through preprocessing.} The scaler is inside a \texttt{Pipeline}, fitted on the training part of each fold only (for the LSTM, fitted by hand in each fold).
+
+\textbf{Imbalance.} We give more weight to the rare class (\texttt{class\_weight="balanced"}, or the same weight in the LSTM loss) instead of resampling. This keeps the time order of the data intact.
+
+\textbf{Overfitting control.} We compare the PR-AUC on the training part and on the validation part of each fold, and the grids include settings that overfit and settings that underfit. The selection bias of the grid search is reported (best against median configuration).
+
+\textbf{Uncertainty.} On the test period, 95\% intervals come from a moving-block bootstrap with blocks of 21 days (2{,}000 samples, Künsch, 1989), and the differences between models are computed on the same bootstrap samples (paired).
+
+\section{Models}
+\textbf{Baselines (v0.1, week~2).} The majority class (its PR-AUC is the share of losing days), persistence ($y_{t-21}$), and the main baseline: a balanced logistic regression with default settings on the 13 standardised features, the simplest and most interpretable model of the course.
+
+\textbf{v0.2: course algorithms tuned by grid search (week~3).} Logistic regression (L1/L2, $C$), decision tree, $k$-NN, SVM with RBF kernel, random forest and gradient boosting (\texttt{HistGradientBoostingClassifier}), each tuned with \texttt{GridSearchCV(cv=TimeSeriesSplit, scoring="average\_precision")}.
+
+\textbf{v0.3: ensembles (week~3).} Bagging of decision trees (number of trees, share of the days per tree and depth tuned as in LAB~6) and a soft vote of the tuned logistic regression, random forest and gradient boosting.
+
+\textbf{v0.4: an algorithm outside the course (week~3).} An LSTM network (Hochreiter and Schmidhuber, 1997) that reads the 13 features of the last 21 days as a sequence, with one layer of 32 units, dropout 0.2, a weighted cross-entropy and early stopping on the last 20\% of each training fold. It was chosen after Fischer and Krauss (2018), who use LSTMs on daily S\&P\,500 data and compare them with random forests and logistic regressions, and who warn that the gain fades after 2010.
+
+\section{Results on the validation folds (weeks 2 and 3)}
+Week~3 was run twice: first on the real target (\nolinkurl{notebooks/week3_real_target/}), then on a \emph{simulated} target (\nolinkurl{notebooks/week3/}, file \nolinkurl{notebooks/week3/data/complete_target_dataset.csv}). The simulated file keeps the 12 real market features but replaces the future volatility and the target by simulated values that depend on two features, the 21-day change of the credit spread and the 21-day S\&P\,500 return. It is unrelated to the real losing months (the two targets agree on 74.4\% of the days, against 74.9\% for two independent targets). We use it as a \emph{positive control}: it shows whether our pipeline is able to find a non-linear signal when one exists. The two targets are always reported separately.
+
+\begin{table}[H]\centering\small
+\caption{Mean validation PR-AUC over the 5 folds ($\pm$ standard deviation across folds) and training PR-AUC. Real target: \nolinkurl{notebooks/week3_real_target/} (report \nolinkurl{report/week3_real_target/}); simulated target: \nolinkurl{notebooks/week3/}.}\label{tab:val}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+& & \multicolumn{2}{c}{Real target (floor 0.166)} & \multicolumn{2}{c}{Simulated target (floor 0.135)} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Version & Model & Validation & Training & Validation & Training \\
+\midrule
+v0.1 & Logistic regression (baseline) & 0.215 $\pm$ 0.071 & 0.224 & 0.161 $\pm$ 0.015 & 0.273 \\
+v0.2 & Logistic regression (tuned) & 0.224 $\pm$ 0.084 & 0.207 & 0.162 $\pm$ 0.017 & 0.278 \\
+v0.2 & Decision tree & 0.195 $\pm$ 0.040 & 0.223 & 0.497 $\pm$ 0.061 & 0.760 \\
+v0.2 & $k$-NN & 0.205 $\pm$ 0.063 & 0.290 & 0.279 $\pm$ 0.070 & 1.000 \\
+v0.2 & SVM (RBF) & 0.225 $\pm$ 0.112 & 0.280 & 0.315 $\pm$ 0.073 & 0.649 \\
+v0.2 & Random forest & 0.204 $\pm$ 0.078 & 0.430 & 0.491 $\pm$ 0.101 & 0.890 \\
+v0.2 & Gradient boosting & 0.196 $\pm$ 0.057 & 0.579 & \textbf{0.526} $\pm$ 0.088 & 0.688 \\
+v0.3 & Bagging (trees) & 0.203 $\pm$ 0.064 & 0.420 & \textbf{0.526} $\pm$ 0.085 & 0.650 \\
+v0.3 & Soft voting (LR + RF + GB) & 0.208 $\pm$ 0.080 & 0.485 & 0.508 $\pm$ 0.099 & 0.804 \\
+v0.4 & LSTM & 0.154 $\pm$ 0.049 & 0.560 & 0.202 $\pm$ 0.054 & 0.517 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Reading.}
+\begin{itemize}
+\item \textbf{Real target: nothing beats the baseline clearly.} All models are between 0.195 and 0.225 for a floor of 0.166; the differences are much smaller than the variation between folds. Non-linear models overfit (random forest 0.430 on training against 0.204 on validation; gradient boosting 0.579 against 0.196) without gaining anything. The LSTM is below the floor.
+\item \textbf{Simulated target: the trees find the signal.} Decision tree, random forest, gradient boosting and bagging reach 0.49 to 0.53, more than three times the baseline, in all five folds. The logistic regression cannot represent the interaction of the two features (with their product added as a feature it goes from 0.161 to 0.453). The ensembles equal but do not beat the best single model, and the LSTM (0.202) is far below the trees.
+\item \textbf{Models kept for the test,} fixed at the end of week~3 before looking at the test period: the baseline v0.1, the tuned gradient boosting (main model) and the bagging of shallow trees (challenger), each with the hyperparameters chosen on the folds of its own target.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.48\linewidth]{week3_tree_depth.png}\hfill
+\includegraphics[width=0.48\linewidth]{week3_target_signal.png}
+\caption{Simulated target, training period. Left: bias-variance trade-off of the decision tree (training and validation PR-AUC against the depth). Right: share of losing days by quintile of the two features the target depends on.}
+\end{figure}
+
+\section{Final evaluation on the test period (week 4)}
+Each model is fitted once on the 8{,}231 training days and scored once on the 918 test days (notebook \nolinkurl{notebooks/week4/week4_final_evaluation.ipynb}). With the real target the test period has fewer losing days than the past (10.2\% against 14.7\%): 2023--2026 was a good period for the seller, so the floor is lower.
+
+\begin{table}[H]\centering\small
+\footnotesize\caption{Test period (January 2023 -- August 2026). PR-AUC with its 95\% block-bootstrap interval, and paired intervals of the difference with the floor and with v0.1. The Brier score of the majority class is 0.094 (real) and 0.124 (simulated).}\label{tab:test}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Target & Model & PR-AUC [95\% CI] & ROC-AUC & Brier & minus floor & minus v0.1 \\
+\midrule
+Real & Majority class (floor) & 0.102 & 0.500 & 0.094 & -- & -- \\
+(floor 0.102) & Persistence & 0.141 [0.045, 0.314] & 0.585 & 0.091 & [$-$0.001, +0.186] & [$-$0.143, +0.039] \\
+& \textbf{Logistic regression (v0.1)} & \textbf{0.184} [0.058, 0.382] & 0.706 & 0.229 & \textbf{[+0.008, +0.250]} & -- \\
+& Gradient boosting & 0.172 [0.042, 0.422] & 0.567 & 0.203 & [$-$0.018, +0.299] & [$-$0.115, +0.152] \\
+& Bagging (trees) & 0.161 [0.037, 0.410] & 0.488 & 0.216 & [$-$0.029, +0.289] & [$-$0.126, +0.139] \\
+\midrule
+Simulated & Majority class (floor) & 0.145 & 0.500 & 0.124 & -- & -- \\
+(floor 0.145) & Persistence & 0.140 [0.080, 0.207] & 0.466 & 0.124 & [$-$0.008, +0.002] & [$-$0.093, +0.020] \\
+& Logistic regression (v0.1) & 0.160 [0.080, 0.267] & 0.555 & 0.260 & [$-$0.025, +0.088] & -- \\
+& \textbf{Gradient boosting} & \textbf{0.490} [0.283, 0.676] & 0.672 & 0.151 & \textbf{[+0.149, +0.551]} & \textbf{[+0.137, +0.519]} \\
+& \textbf{Bagging (trees)} & \textbf{0.489} [0.271, 0.671] & 0.743 & 0.149 & \textbf{[+0.148, +0.540]} & \textbf{[+0.138, +0.497]} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.95\linewidth]{week4_test_pr_auc.png}
+\caption{Test PR-AUC with its 95\% block-bootstrap interval; dashed line: share of losing days of the test period (no skill).}\label{fig:testauc}
+\end{figure}
+
+\textbf{Reading.}
+\begin{itemize}
+\item \textbf{Real target.} Only the baseline v0.1 is above the floor with some confidence: the interval of its difference with the floor stays just above zero, and its ROC-AUC is 0.71. Gradient boosting and bagging are above the floor on average, but their intervals include zero and their difference with v0.1 is centred near zero. This confirms the validation folds: on the real target, the extra complexity of week~3 does not help.
+\item \textbf{Validation against test.} Relative to its floor, the baseline does as well on the test period as in validation (lift 1.80 against 1.30), so the protocol did not give an optimistic estimate. On the simulated target the tree models go from 0.526 in validation to 0.49 on the test, a small drop that is consistent with the selection bias of the grid search.
+\item \textbf{Simulated target.} The two tree models are far above the floor and above v0.1 in every bootstrap sample. The pipeline works on data it has never seen.
+\item \textbf{Calibration.} The three trained models have a worse Brier score than the majority class: trained with balanced weights, their probabilities are too high (Figure~\ref{fig:calib}). They are good for ranking the days, not as real probabilities.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{week4_calibration.png}
+\caption{Reliability curves on the test period (5 bins of equal size). All points are below the diagonal: the probabilities are too high.}\label{fig:calib}
+\end{figure}
+
+\subsection*{From a probability to a decision}
+In week~1 we planned the threshold $p^*=C_{FP}/(C_{FP}+C_{FN})$. Because the probabilities are not calibrated, this formula would not mean much, so we changed the rule: for each model we compute out-of-fold predictions on the training period (same five folds) and we keep the threshold that gives the best total variance-swap P\&L on these validation days, ``always sell'' being one of the candidates. This threshold is then applied once on the test period.
+
+\begin{table}[H]\centering\small
+\footnotesize\caption{Test period: strategy ``sell when $\hat p_t$ is below the threshold''. P\&L in variance points for one unit of variance notional per day (positions overlap; no transaction cost). Recall and precision of the days where the strategy stays out.}\label{tab:pnl}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Target & Strategy & Days sold & Total P\&L & P\&L per day sold & Worst day sold & Recall & Precision \\
+\midrule
+Real & Always sell & 100\% & 95{,}396 & 104 & $-$2{,}034 & -- & -- \\
+& Logistic regr., gradient boosting & 100\% & 95{,}396 & 104 & $-$2{,}034 & -- & -- \\
+& Bagging (trees) & 95.3\% & 108{,}744 & 124 & $-$1{,}975 & 0.19 & 0.42 \\
+& Perfect foresight (bound) & 89.8\% & 134{,}908 & 164 & +3 & 1 & 1 \\
+\midrule
+Simulated & Always sell & 100\% & 129{,}726 & 141 & $-$2{,}020 & -- & -- \\
+& Logistic regression & 100\% & 129{,}726 & 141 & $-$2{,}020 & -- & -- \\
+& Gradient boosting & 93.1\% & 145{,}989 & 171 & $-$459 & 0.35 & 0.75 \\
+& Bagging (trees) & 92.8\% & 144{,}806 & 170 & $-$459 & 0.35 & 0.70 \\
+& Perfect foresight (bound) & 85.5\% & 154{,}659 & 197 & 0 & 1 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.95\linewidth]{week4_pnl.png}
+\caption{Cumulative P\&L of the strategies on the test period (variance points). Dashed lines: models whose threshold chosen on validation is ``always sell''.}\label{fig:pnl}
+\end{figure}
+
+\textbf{Reading.} On the real target, the validation folds decided that staying out on the warnings of the logistic regression or of gradient boosting cost more in lost premium than it saved, so these two models simply ``always sell''. Bagging stays out on about 5\% of the days; most of its gain comes from avoiding part of the April 2025 drawdown (Figure~\ref{fig:pnl}), but its worst day is almost as bad as ``always sell''. With a single episode behind it, we see this gain as encouraging, not as a proof. On the simulated target both tree models avoid about one third of the losing days and divide the worst loss by about four: this is what a useful model looks like in this framework.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.95\linewidth]{week4_timeline.png}
+\caption{Real target, test period: probability of gradient boosting and losing days (red).}\label{fig:timeline}
+\end{figure}
+
+\textbf{Why is the real target so hard?} The losing days of 2023--2026 come in a few blocks (summer 2024, end of 2024, February to April 2025), mostly with a low VIX (13 to 17): a calm market that suddenly moves, when the premium of the seller is small. During these episodes the probability of the model is often not much higher than on the other days (Figure~\ref{fig:timeline}). A model that only sees the past of the market has little warning before such a jump.
+
+\section{Obstacles and how we addressed them}
+\begin{itemize}
+\item \textbf{Data leakage} (the main risk of the project): publication delays of the external series, $y_{t-21}$ instead of $y_{t-1}$, a truncation test on every feature, a purged gap before the test period, a 21-day gap in every validation fold, the scaler inside the pipeline, and a test period used only once.
+\item \textbf{Imbalance (1\,:\,5.8):} PR-AUC as main metric, class weights in every model, and results always read against the floor of the period.
+\item \textbf{Underfitting of the baseline and overfitting of complex models:} grid searches with settings on both sides of the trade-off, training against validation PR-AUC, shallow trees kept for the final models.
+\item \textbf{Weak signal on the real target:} instead of searching more models until one looks good on the test, we built a positive control (simulated target) to check that the pipeline itself is able to find a signal.
+\item \textbf{Few independent observations:} 918 test days are only about 44 independent months, hence the block bootstrap and the paired differences.
+\end{itemize}
+
+\section{Limitations}
+\begin{itemize}
+\item The test period is short and calm; the intervals are wide and one episode (April 2025) weighs a lot.
+\item The probabilities are not calibrated; the P\&L uses overlapping positions, no transaction cost and no position sizing.
+\item Two objectives of week~1 were only partly reached: we did not compare the resampling methods (SMOTE, Tomek links, NearMiss), because class weights were enough for the comparison and keep the time order; and the contribution of each family of features was only measured on the simulated target.
+\item The script that built the simulated target is not yet in the repository, so this file cannot be rebuilt from the raw data. The simulated results are a control of the method, not an answer to the business question.
+\end{itemize}
+
+\section{Conclusion}
+The question was whether public market data observed at the close can tell a volatility seller that the next month will be a losing one. Our honest answer is: only a little. A simple balanced logistic regression on 13 features keeps a small skill on the unseen 2023--2026 period, and more complex models (trees, ensembles, an LSTM) do not improve it, while the same pipeline clearly finds the signal of a simulated target. The variance risk premium is hard to time because the losing months often start from a calm market, which the VIX itself already prices as calm. For a desk, the model is more useful as a warning to look at the position than as an automatic rule to stop selling. To go further we would add forward-looking information (VIX futures term structure, option skew, calendar of macro announcements), calibrate the probabilities on the validation folds, and size the position with the probability instead of a yes/no decision.
+
+\section*{References}
+\begin{itemize}
+\item Bollerslev, T., Tauchen, G. and Zhou, H. (2009). Expected stock returns and variance risk premia. \emph{Review of Financial Studies}, 22(11), 4463--4492.
+\item Carr, P. and Wu, L. (2009). Variance risk premiums. \emph{Review of Financial Studies}, 22(3), 1311--1341.
+\item Fischer, T. and Krauss, C. (2018). Deep learning with long short-term memory networks for financial market predictions. \emph{European Journal of Operational Research}, 270(2), 654--669.
+\item Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780.
+\item Künsch, H. R. (1989). The jackknife and the bootstrap for general stationary observations. \emph{The Annals of Statistics}, 17(3), 1217--1241.
+\item Data: Yahoo Finance (\texttt{\textasciicircum GSPC}, \texttt{\textasciicircum VIX}, \texttt{DX-Y.NYB}); FRED (\texttt{DCOILBRENTEU}, \texttt{BAA10Y}).
+\end{itemize}
+
+\end{document}
